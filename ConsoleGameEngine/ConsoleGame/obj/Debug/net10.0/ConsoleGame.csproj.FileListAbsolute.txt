@@ -1,0 +1,17 @@
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleGame.GeneratedMSBuildEditorConfig.editorconfig
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleGame.AssemblyInfoInputs.cache
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleGame.AssemblyInfo.cs
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleGame.csproj.CoreCompileInputs.cache
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleGame.sourcelink.json
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\bin\Debug\net10.0\ConsoleGame.exe
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\bin\Debug\net10.0\ConsoleGame.deps.json
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\bin\Debug\net10.0\ConsoleGame.runtimeconfig.json
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\bin\Debug\net10.0\ConsoleGame.runtimeconfig.dev.json
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\bin\Debug\net10.0\ConsoleGame.dll
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\bin\Debug\net10.0\ConsoleGame.pdb
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleGame.dll
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\refint\ConsoleGame.dll
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleGame.pdb
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleGame.genruntimeconfig.cache
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ref\ConsoleGame.dll
+C:\CSharpMeStudy\ConsoleGameEngine\ConsoleGame\obj\Debug\net10.0\ConsoleG.E8750121.Up2Date

@@ -10,6 +10,10 @@
   <ItemGroup>
     <Compile Remove="Class1.cs" />
     <Compile Remove="data.cs" />
+    <Compile Remove="Program %282%29.cs" />
+    <Compile Remove="TetrisGame-v2.cs" />
+    <Compile Remove="TetrisGame.cs" />
+    <Compile Remove="만들면서클래스배우기.cs" />
     <Compile Remove="메인1.cs" />
     <Compile Remove="배열.cs" />
     <Compile Remove="상수와열거형2.cs" />
