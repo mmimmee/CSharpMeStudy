@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CookieRun - DeltaTime & Coyote Jump (1-Jump Edition)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #141824;
+    color: #f1f5f9;
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 16px;
+    user-select: none;
+  }
+  .container {
+    width: 100%;
+    max-width: 920px;
+    background: #1e2436;
+    border-radius: 16px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+    border: 1px solid #2e3752;
+  }
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 20px;
+    background: #181d2c;
+    border-bottom: 1px solid #2e3752;
+    gap: 10px;
+  }
+  .title-group h1 {
+    font-size: 18px;
+    font-weight: 700;
+    color: #fbbf24;
+  }
+  .title-group p {
+    font-size: 12px;
+    color: #94a3b8;
+    margin-top: 2px;
+  }
+  .metrics {
+    display: flex;
+    gap: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    background: #0f131f;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid #283149;
+  }
+  .metrics span b {
+    color: #38bdf8;
+  }
+  .canvas-wrapper {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #0f172a;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 20px;
+    background: #181d2c;
+    border-top: 1px solid #2e3752;
+    gap: 12px;
+    font-size: 13px;
+  }
+  .keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    color: #cbd5e1;
+  }
+  kbd {
+    background: #2c354d;
+    border: 1px solid #475569;
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #f8fafc;
+  }
+  .fps-sim {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  select {
+    background: #0f131f;
+    color: #f8fafc;
+    border: 1px solid #3b4766;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  select:focus {
+    outline: none;
+    border-color: #fbbf24;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <div class="title-group">
+      <h1>COOKIE RUN : DeltaTime & Coyote Jump (50ms)</h1>
+      <p>단일 점프 + 발판 이탈 후 50ms 이내 지연 점프 시 JumpCount = 0 유지</p>
+    </div>
+    <div class="metrics">
+      <span>FPS: <b id="hud-fps">60</b></span>
+      <span>dt: <b id="hud-dt">0.0167s</b></span>
+      <span>속도: <b id="hud-speed">420 px/s</b></span>
+      <span>JumpCount: <b id="hud-jc">1</b></span>
+    </div>
+  </div>
+
+  <div class="canvas-wrapper">
+    <canvas id="gameCanvas" width="960" height="540"></canvas>
+  </div>
+
+  <div class="controls-bar">
+    <div class="keys">
+      <span><kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>클릭</kbd> 단일 점프 (코요테 50ms)</span>
+      <span><kbd>↓</kbd> / <kbd>Shift</kbd> 슬라이드</span>
+      <span><kbd>R</kbd> 재시작</span>
+    </div>
+    <div class="fps-sim">
+      <label for="fpsSelect">기기 성능(FPS) 시뮬레이터:</label>
+      <select id="fpsSelect">
+        <option value="0">제한 없음 (모니터 주사율)</option>
+        <option value="144">144 FPS (고사양 게이밍)</option>
+        <option value="60" selected>60 FPS (표준 기기)</option>
+        <option value="30">30 FPS (보급형 기기)</option>
+        <option value="15">15 FPS (저사양 프레임 드랍)</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<script>
+/**
+ * 1. TimeManager: 기기 성능과 무관한 DeltaTime 계산기
+ */
+class TimeManager {
+  constructor() {
+    this.lastTime = performance.now();
+    this.deltaTime = 0;
+    this.maxDeltaTime = 0.05; // 탭 전환 등 극단적 지연 시 물리 뚫림 방지 (50ms)
+    this.fps = 60;
+    this.fpsAccumulator = 0;
+    this.fpsFrames = 0;
+  }
+
+  update(now) {
+    const rawDt = (now - this.lastTime) / 1000;
+    this.lastTime = now;
+    this.deltaTime = Math.min(Math.max(rawDt, 0), this.maxDeltaTime);
+
+    this.fpsAccumulator += rawDt;
+    this.fpsFrames++;
+    if (this.fpsAccumulator >= 0.25) {
+      this.fps = Math.round(this.fpsFrames / this.fpsAccumulator);
+      this.fpsAccumulator = 0;
+      this.fpsFrames = 0;
+    }
+    return this.deltaTime;
+  }
+
+  reset(now) {
+    this.lastTime = now;
+    this.deltaTime = 0;
+  }
+}
+
+/**
+ * 2. Player: 단일 점프 + 50ms 코요테 타임(발동 시 jumpCount = 0)
+ */
+class Player {
+  constructor(x, groundY) {
+    this.x = x;
+    this.groundY = groundY;
+
+    // 크기 설정
+    this.standWidth = 44;
+    this.standHeight = 64;
+    this.slideWidth = 64;
+    this.slideHeight = 32;
+
+    this.width = this.standWidth;
+    this.height = this.standHeight;
+    this.y = groundY - this.height;
+
+    // 물리 상수 (초당 픽셀 단위 -> DeltaTime 곱셈으로 기기 독립성 보장)
+    this.vy = 0;
+    this.gravity = 2400;       // px/s^2
+    this.jumpForce = -780;     // px/s
+
+    // 단일 점프 & 코요테 타임 상태
+    this.maxJumps = 1;         // 2단 점프 제거 -> 단일 점프 전용
+    this.jumpCount = 1;        // 남은 점프 가능 횟수 (지상: 1, 일반 점프/공중: 0)
+    this.isGrounded = true;
+    this.isSliding = false;
+
+    // 코요테 타임 설정 (최대 50ms = 0.05초)
+    this.coyoteDuration = 0.05;
+    this.coyoteTimer = 0;
+    this.coyotePopupTimer = 0;
+    this.coyotePopupText = "";
+
+    // 생존 체력 (초당 감소량 기반)
+    this.maxHp = 100;
+    this.hp = 100;
+    this.hpDrainPerSec = 5.5;  // 초당 5.5 체력 소모
+    this.invincibleTimer = 0;
+    this.runAnimTimer = 0;
+  }
+
+  jump() {
+    if (this.isSliding) {
+      this.setSlide(false);
+    }
+
+    // 경우 1: 지상에 정상 착지한 상태에서의 일반 점프
+    if (this.isGrounded && this.jumpCount > 0) {
+      this.vy = this.jumpForce;
+      this.isGrounded = false;
+      this.jumpCount = 0;      // 단일 점프 소모 -> 0
+      this.coyoteTimer = 0;
+      return true;
+    }
+
+    // 경우 2: 발판 끝을 막 벗어난 공중 상태 & 코요테 타임(50ms) 유효 구간
+    if (!this.isGrounded && this.coyoteTimer > 0) {
+      const elapsedMs = Math.round((this.coyoteDuration - this.coyoteTimer) * 1000);
+      this.vy = this.jumpForce;
+      this.isGrounded = false;
+      this.jumpCount = 0;      // 요청사항: 코요테 점프 발동 시 점프 카운터를 0으로 설정
+      this.coyoteTimer = 0;    // 코요테 기회 즉시 소비
+
+      this.coyotePopupTimer = 0.85;
+      this.coyotePopupText = `COYOTE JUMP! (${elapsedMs}ms / jumpCount=0)`;
+      return true;
+    }
+
+    // 2단 점프 없음: 공중에서 코요테 시간이 끝났거나 이미 점프했으면 무시
+    return false;
+  }
+
+  setSlide(active) {
+    if (this.isSliding === active) return;
+    const bottom = this.y + this.height;
+    this.isSliding = active;
+    if (active) {
+      this.width = this.slideWidth;
+      this.height = this.slideHeight;
+    } else {
+      this.width = this.standWidth;
+      this.height = this.standHeight;
+    }
+    this.y = bottom - this.height;
+  }
+
+  update(dt, segments) {
+    // 체력 감소 (DeltaTime 기반)
+    this.hp = Math.max(0, this.hp - this.hpDrainPerSec * dt);
+
+    if (this.invincibleTimer > 0) {
+      this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
+    }
+    if (this.coyotePopupTimer > 0) {
+      this.coyotePopupTimer = Math.max(0, this.coyotePopupTimer - dt);
+    }
+
+    const wasGrounded = this.isGrounded;
+
+    // 수직 이동 물리 연산 (DeltaTime 기반)
+    this.vy += this.gravity * dt;
+    this.y += this.vy * dt;
+
+    // 현재 캐릭터 발밑에 발판이 있는지 판정
+    const footLeft = this.x + 8;
+    const footRight = this.x + this.width - 8;
+    let onSolidGround = false;
+
+    for (const seg of segments) {
+      if (!seg.isVoid && footRight > seg.x && footLeft < seg.x + seg.width) {
+        onSolidGround = true;
+        break;
+      }
+    }
+
+    const bottom = this.y + this.height;
+
+    if (onSolidGround && bottom >= this.groundY && this.vy >= 0) {
+      // 지상 착지 상태
+      this.y = this.groundY - this.height;
+      this.vy = 0;
+      this.isGrounded = true;
+      this.jumpCount = this.maxJumps; // 착지 시 점프 카운터 1로 복구
+      this.coyoteTimer = 0;
+    } else {
+      // 공중 또는 공허 위 상태
+      this.isGrounded = false;
+
+      // 방금 전 프레임까지 지상에 서 있다가 점프 없이 발판 끝을 벗어난 순간 -> 50ms 코요테 타임 시작
+      if (wasGrounded && this.vy >= 0 && this.jumpCount > 0) {
+        this.coyoteTimer = this.coyoteDuration; // 0.05s (50ms)
+      }
+
+      if (this.coyoteTimer > 0) {
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+        // 50ms가 모두 지나도록 점프하지 않으면 공중 추락 상태로 전환되어 점프 기회 소멸
+        if (this.coyoteTimer === 0) {
+          this.jumpCount = 0;
+        }
+      }
+    }
+
+    if (this.isGrounded && !this.isSliding) {
+      this.runAnimTimer += dt * 14;
+    }
+  }
+
+  heal(amount) {
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+  }
+
+  takeDamage(amount) {
+    if (this.invincibleTimer > 0) return false;
+    this.hp = Math.max(0, this.hp - amount);
+    this.invincibleTimer = 1.0; // 피격 후 1초 무적
+    return true;
+  }
+
+  getHitbox() {
+    // 공정한 판정을 위해 외곽선보다 약간 안쪽 히트박스 적용
+    return {
+      x: this.x + 6,
+      y: this.y + 4,
+      width: this.width - 12,
+      height: this.height - 6
+    };
+  }
+
+  draw(ctx) {
+    ctx.save();
+
+    // 피격 무적 점멸 효과
+    if (this.invincibleTimer > 0 && Math.floor(this.invincibleTimer * 16) % 2 === 0) {
+      ctx.globalAlpha = 0.45;
+    }
+
+    // 코요테 타임 활성 시 발밑 황금빛 잔상 링 표시
+    if (this.coyoteTimer > 0) {
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(this.x + this.width / 2, this.y + this.height + 4, 22, 6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 쿠키 캐릭터 몸통
+    const bodyColor = "#d97706";
+    const outlineColor = "#fef3c7";
+    ctx.fillStyle = bodyColor;
+    ctx.strokeStyle = outlineColor;
+    ctx.lineWidth = 2.5;
+
+    ctx.beginPath();
+    ctx.roundRect(this.x, this.y, this.width, this.height, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // 눈 & 표정
+    ctx.fillStyle = "#ffffff";
+    const eyeX = this.isSliding ? this.x + this.width - 18 : this.x + this.width - 15;
+    const eyeY = this.isSliding ? this.y + 11 : this.y + 18;
+    ctx.beginPath();
+    ctx.arc(eyeX, eyeY, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.arc(eyeX + 1.5, eyeY, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 스카프 포인트
+    ctx.fillStyle = "#ef4444";
+    if (this.isSliding) {
+      ctx.fillRect(this.x + 8, this.y + 18, 34, 6);
+    } else {
+      ctx.fillRect(this.x + 6, this.y + 30, 32, 7);
+      // 달리기 다리 모션
+      const legOffset = this.isGrounded ? Math.sin(this.runAnimTimer) * 5 : 4;
+      ctx.fillStyle = "#b45309";
+      ctx.fillRect(this.x + 10, this.y + this.height - 6 + legOffset, 10, 8);
+      ctx.fillRect(this.x + 24, this.y + this.height - 6 - legOffset, 10, 8);
+    }
+
+    // 코요테 점프 성공 팝업 텍스트
+    if (this.coyotePopupTimer > 0) {
+      ctx.globalAlpha = Math.min(1, this.coyotePopupTimer * 1.5);
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillStyle = "#fde047";
+      ctx.textAlign = "center";
+      ctx.fillText(this.coyotePopupText, this.x + this.width / 2, this.y - 14);
+    }
+
+    ctx.restore();
+  }
+}
+
+/**
+ * 3. GroundSegment: 일반 발판 및 공허 구역(Void)
+ */
+class GroundSegment {
+  constructor(x, width, isVoid = false) {
+    this.x = x;
+    this.width = width;
+    this.isVoid = isVoid;
+  }
+
+  update(dt, baseRunSpeed) {
+    this.x -= baseRunSpeed * dt;
+  }
+
+  draw(ctx, groundY, canvasHeight) {
+    if (this.isVoid) {
+      // 공허 구역 경고 표시
+      const grad = ctx.createLinearGradient(0, groundY, 0, canvasHeight);
+      grad.addColorStop(0, "rgba(239, 68, 68, 0.18)");
+      grad.addColorStop(1, "rgba(15, 23, 42, 0.95)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(this.x, groundY, this.width, canvasHeight - groundY);
+
+      ctx.strokeStyle = "rgba(248, 113, 113, 0.45)";
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(this.x, groundY + 2);
+      ctx.lineTo(this.x + this.width, groundY + 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      return;
+    }
+
+    // 일반 발판 렌더링
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(this.x, groundY, this.width, canvasHeight - groundY);
+
+    // 상단 잔디/디저트 크러스트 라인
+    ctx.fillStyle = "#f59e0b";
+    ctx.fillRect(this.x, groundY, this.width, 10);
+
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillRect(this.x, groundY, this.width, 3);
+  }
+}
+
+/**
+ * 4. Obstacle: 가시(spike) 및 공중에서 날아다니는 함정(flying)
+ */
+class Obstacle {
+  constructor(x, groundY, type) {
+    this.x = x;
+    this.type = type; // 'spike' | 'flying'
+    this.extraSpeed = 0;
+
+    if (type === "spike") {
+      this.width = 36;
+      this.height = 42;
+      this.y = groundY - this.height;
+    } else if (type === "flying") {
+      this.width = 54;
+      this.height = 30;
+      // 서 있으면 맞고, 슬라이드(높이 32px)하면 피할 수 있는 높이
+      this.y = groundY - 68;
+      this.extraSpeed = 130; // 공중 함정 자체 비행 속도 (px/s)
+    }
+  }
+
+  update(dt, baseRunSpeed) {
+    this.x -= (baseRunSpeed + this.extraSpeed) * dt;
+  }
+
+  getHitbox() {
+    return {
+      x: this.x + 5,
+      y: this.y + 4,
+      width: this.width - 10,
+      height: this.height - 6
+    };
+  }
+
+  draw(ctx) {
+    ctx.save();
+    if (this.type === "spike") {
+      ctx.fillStyle = "#ef4444";
+      ctx.strokeStyle = "#fecaca";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(this.x, this.y + this.height);
+      ctx.lineTo(this.x + this.width / 2, this.y);
+      ctx.lineTo(this.x + this.width, this.y + this.height);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (this.type === "flying") {
+      // 공중에서 날아오는 드론형 함정
+      ctx.fillStyle = "#a855f7";
+      ctx.strokeStyle = "#f3e8ff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(this.x, this.y, this.width, this.height, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // 프로펠러 및 경고 눈
+      ctx.fillStyle = "#fde047";
+      ctx.fillRect(this.x + 10, this.y - 5, this.width - 20, 3);
+      ctx.fillStyle = "#ef4444";
+      ctx.beginPath();
+      ctx.arc(this.x + 12, this.y + this.height / 2, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * 5. CookieItem: 체력 회복 및 점수 아이템
+ */
+class CookieItem {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 13;
+    this.collected = false;
+    this.bobPhase = Math.random() * Math.PI * 2;
+  }
+
+  update(dt, baseRunSpeed) {
+    this.x -= baseRunSpeed * dt;
+    this.bobPhase += dt * 6;
+  }
+
+  getHitbox() {
+    return {
+      x: this.x - this.radius,
+      y: this.y - this.radius,
+      width: this.radius * 2,
+      height: this.radius * 2
+    };
+  }
+
+  draw(ctx) {
+    if (this.collected) return;
+    const drawY = this.y + Math.sin(this.bobPhase) * 3;
+    ctx.save();
+    ctx.fillStyle = "#fbbf24";
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(this.x, drawY, this.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 초코칩 디테일
+    ctx.fillStyle = "#78350f";
+    ctx.beginPath();
+    ctx.arc(this.x - 4, drawY - 3, 2.2, 0, Math.PI * 2);
+    ctx.arc(this.x + 4, drawY + 2, 2.2, 0, Math.PI * 2);
+    ctx.arc(this.x - 1, drawY + 5, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+/**
+ * 6. GameEngine: 전체 게임 루프 및 DeltaTime 통합 제어
+ */
+class GameEngine {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.width = canvas.width;
+    this.height = canvas.height;
+    this.groundY = 430;
+
+    this.timeManager = new TimeManager();
+    this.baseRunSpeed = 420; // 초당 420px 고유 이동 속도 (기기 무관 동일)
+    this.targetFps = 60;     // FPS 시뮬레이터 설정값
+
+    this.state = "READY"; // READY | PLAYING | GAMEOVER
+    this.score = 0;
+    this.distance = 0;
+
+    this.initEntities();
+    this.bindEvents();
+  }
+
+  initEntities() {
+    this.player = new Player(150, this.groundY);
+    this.segments = [];
+    this.obstacles = [];
+    this.cookies = [];
+    this.score = 0;
+    this.distance = 0;
+
+    // 초기 안전 지형 배치
+    this.segments.push(new GroundSegment(0, 1100, false));
+    this.spawnCookiesLine(340, this.groundY - 35, 6, 48);
+    this.nextSpawnX = 1100;
+    this.populateWorld();
+  }
+
+  spawnCookiesLine(startX, y, count, gap) {
+    for (let i = 0; i < count; i++) {
+      this.cookies.push(new CookieItem(startX + i * gap, y));
+    }
+  }
+
+  populateWorld() {
+    while (this.nextSpawnX < this.width + 800) {
+      // 공허 구역(Void) 배치 (단일 점프 + 코요테 점프로 건널 수 있는 폭)
+      const voidWidth = 115 + Math.random() * 45;
+      this.segments.push(new GroundSegment(this.nextSpawnX, voidWidth, true));
+
+      // 공허 위 점프 유도 쿠키 아치
+      this.cookies.push(new CookieItem(this.nextSpawnX + voidWidth * 0.5, this.groundY - 105));
+      this.nextSpawnX += voidWidth;
+
+      // 다음 일반 발판 구간 생성
+      const groundWidth = 520 + Math.random() * 320;
+      const segStart = this.nextSpawnX;
+      this.segments.push(new GroundSegment(segStart, groundWidth, false));
+
+      // 발판 위 방해물 배치 (가시 또는 공중 함정)
+      const obsX = segStart + 210 + Math.random() * (groundWidth - 360);
+      const isFlying = Math.random() < 0.45;
+
+      if (isFlying) {
+        this.obstacles.push(new Obstacle(obsX, this.groundY, "flying"));
+        // 슬라이드 구간 바닥 쿠키 배치
+        this.spawnCookiesLine(obsX - 30, this.groundY - 20, 3, 42);
+      } else {
+        this.obstacles.push(new Obstacle(obsX, this.groundY, "spike"));
+        // 가시 위 점프 쿠키 배치
+        this.cookies.push(new CookieItem(obsX + 18, this.groundY - 105));
+      }
+
+      // 발판 끝부분(코요테 점프 테스트 포인트) 쿠키 배치
+      this.cookies.push(new CookieItem(segStart + groundWidth - 20, this.groundY - 32));
+
+      this.nextSpawnX += groundWidth;
+    }
+  }
+
+  checkAABB(a, b) {
+    return (
+      a.x < b.x + b.width &&
+      a.x + a.width > b.x &&
+      a.y < b.y + b.height &&
+      a.y + a.height > b.y
+    );
+  }
+
+  update(dt) {
+    if (this.state !== "PLAYING") return;
+
+    // 거리 및 점수 누적 (DeltaTime 기반)
+    const movedPx = this.baseRunSpeed * dt;
+    this.distance += movedPx;
+    this.score += (movedPx / 10);
+    this.nextSpawnX -= movedPx;
+
+    // 지형 및 엔티티 업데이트
+    for (const seg of this.segments) seg.update(dt, this.baseRunSpeed);
+    for (const obs of this.obstacles) obs.update(dt, this.baseRunSpeed);
+    for (const c of this.cookies) c.update(dt, this.baseRunSpeed);
+
+    this.player.update(dt, this.segments);
+
+    // 화면 밖 지나간 객체 정리
+    this.segments = this.segments.filter(s => s.x + s.width > -100);
+    this.obstacles = this.obstacles.filter(o => o.x + o.width > -100);
+    this.cookies = this.cookies.filter(c => !c.collected && c.x + c.radius > -100);
+
+    this.populateWorld();
+
+    const pBox = this.player.getHitbox();
+
+    // 쿠키 획득 판정 (체력 회복)
+    for (const c of this.cookies) {
+      if (!c.collected && this.checkAABB(pBox, c.getHitbox())) {
+        c.collected = true;
+        this.player.heal(7.5);
+        this.score += 100;
+      }
+    }
+
+    // 방해물 충돌 판정
+    for (const obs of this.obstacles) {
+      if (this.checkAABB(pBox, obs.getHitbox())) {
+        if (this.player.takeDamage(28)) {
+          // 피격 효과
+        }
+      }
+    }
+
+    // 공허 추락 또는 체력 고갈 시 게임 오버
+    if (this.player.y > this.height + 40 || this.player.hp <= 0) {
+      this.state = "GAMEOVER";
+    }
+  }
+
+  draw() {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.width, this.height);
+
+    // 배경 하늘 그라데이션
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
+    bgGrad.addColorStop(0, "#0f172a");
+    bgGrad.addColorStop(1, "#1e293b");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    // 원경 패럴랙스 실루엣
+    ctx.fillStyle = "rgba(51, 65, 85, 0.35)";
+    const parallaxOffset = (this.distance * 0.2) % 240;
+    for (let x = -parallaxOffset; x < this.width + 240; x += 240) {
+      ctx.beginPath();
+      ctx.arc(x + 120, this.groundY, 110, Math.PI, 0);
+      ctx.fill();
+    }
+
+    // 지형, 쿠키, 방해물, 플레이어 렌더링
+    for (const seg of this.segments) seg.draw(ctx, this.groundY, this.height);
+    for (const c of this.cookies) c.draw(ctx);
+    for (const obs of this.obstacles) obs.draw(ctx);
+    this.player.draw(ctx);
+
+    // 상단 체력 바 & 점수 HUD
+    this.drawHUD(ctx);
+
+    // 상태 오버레이
+    if (this.state === "READY") {
+      this.drawOverlay("COOKIE RUN : DeltaTime + 50ms Coyote Jump", "Space / 위 방향키 / 클릭으로 시작 (단일 점프 전용)");
+    } else if (this.state === "GAMEOVER") {
+      this.drawOverlay("GAME OVER", `최종 점수: ${Math.floor(this.score)}점  |  R 키 또는 클릭으로 재시작`);
+    }
+  }
+
+  drawHUD(ctx) {
+    // 체력 바
+    const barX = 24;
+    const barY = 22;
+    const barW = 280;
+    const barH = 22;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 11);
+    ctx.fill();
+    ctx.stroke();
+
+    const hpRatio = this.player.hp / this.player.maxHp;
+    ctx.fillStyle = hpRatio > 0.3 ? "#22c55e" : "#ef4444";
+    ctx.beginPath();
+    ctx.roundRect(barX + 3, barY + 3, Math.max(0, (barW - 6) * hpRatio), barH - 6, 8);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`HP ${Math.ceil(this.player.hp)} / ${this.player.maxHp}`, barX + 12, barY + 15);
+
+    // 코요테 타임 활성 인디케이터 (발판 이탈 후 50ms 이내일 때 표시)
+    if (this.player.coyoteTimer > 0) {
+      const remainMs = Math.ceil(this.player.coyoteTimer * 1000);
+      ctx.fillStyle = "rgba(251, 191, 36, 0.2)";
+      ctx.strokeStyle = "#fbbf24";
+      ctx.beginPath();
+      ctx.roundRect(barX, barY + 32, 230, 24, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#fde047";
+      ctx.font = "bold 12px monospace";
+      ctx.fillText(`COYOTE WINDOW: ${remainMs}ms (MAX 50ms)`, barX + 10, barY + 48);
+    }
+
+    // 우측 점수 및 이동 거리
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#fbbf24";
+    ctx.font = "bold 20px sans-serif";
+    ctx.fillText(`SCORE: ${Math.floor(this.score)}`, this.width - 24, 38);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "13px monospace";
+    ctx.fillText(`DISTANCE: ${(this.distance / 100).toFixed(1)}m`, this.width - 24, 58);
+
+    // DOM 상단 메트릭 갱신
+    document.getElementById("hud-fps").textContent = this.timeManager.fps;
+    document.getElementById("hud-dt").textContent = this.timeManager.deltaTime.toFixed(4) + "s";
+    document.getElementById("hud-speed").textContent = this.baseRunSpeed + " px/s";
+    document.getElementById("hud-jc").textContent = this.player.jumpCount;
+  }
+
+  drawOverlay(title, subtitle) {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fbbf24";
+    ctx.font = "bold 32px sans-serif";
+    ctx.fillText(title, this.width / 2, this.height / 2 - 14);
+
+    ctx.fillStyle = "#f1f5f9";
+    ctx.font = "16px sans-serif";
+    ctx.fillText(subtitle, this.width / 2, this.height / 2 + 24);
+  }
+
+  startOrJump() {
+    if (this.state === "READY") {
+      this.state = "PLAYING";
+      this.timeManager.reset(performance.now());
+      this.player.jump();
+    } else if (this.state === "PLAYING") {
+      this.player.jump();
+    } else if (this.state === "GAMEOVER") {
+      this.restart();
+    }
+  }
+
+  restart() {
+    this.initEntities();
+    this.state = "PLAYING";
+    this.timeManager.reset(performance.now());
+  }
+
+  bindEvents() {
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        e.preventDefault();
+        if (!e.repeat) this.startOrJump();
+      } else if (e.code === "ArrowDown" || e.code === "ShiftLeft" || e.code === "KeyS") {
+        e.preventDefault();
+        if (this.state === "PLAYING") this.player.setSlide(true);
+      } else if (e.code === "KeyR") {
+        this.restart();
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "ArrowDown" || e.code === "ShiftLeft" || e.code === "KeyS") {
+        this.player.setSlide(false);
+      }
+    });
+
+    this.canvas.addEventListener("pointerdown", () => {
+      this.startOrJump();
+    });
+
+    const fpsSelect = document.getElementById("fpsSelect");
+    fpsSelect.addEventListener("change", (e) => {
+      this.targetFps = Number(e.target.value);
+    });
+  }
+
+  run() {
+    let lastRenderTime = performance.now();
+
+    const loop = (now) => {
+      requestAnimationFrame(loop);
+
+      // FPS 제한 시뮬레이터 적용 (성능 차이 테스트용)
+      if (this.targetFps > 0) {
+        const minFrameInterval = 1000 / this.targetFps;
+        if (now - lastRenderTime < minFrameInterval - 0.5) {
+          return;
+        }
+      }
+      lastRenderTime = now;
+
+      // 핵심: 실제 경과된 DeltaTime을 계산하여 어떤 FPS에서도 초당 동일 거리 이동
+      const dt = this.timeManager.update(now);
+      this.update(dt);
+      this.draw();
+    };
+
+    requestAnimationFrame(loop);
+  }
+}
+
+const canvas = document.getElementById("gameCanvas");
+const game = new GameEngine(canvas);
+game.run();
+</script>
+</body>
+</html>
